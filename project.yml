@@ -1,0 +1,20 @@
+name: ChatWeb
+options:
+  bundleIdPrefix: local.chatweb
+targets:
+  ChatWeb:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources: [App]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: ChatGPT Web
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: Voice input
+        NSCameraUsageDescription: Take photos to upload
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
