@@ -1,0 +1,14 @@
+name: build-ipa
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - run: xcodebuild -project ChatWeb.xcodeproj -scheme ChatWeb -configuration Release -sdk iphoneos -derivedDataPath out CODE_SIGNING_ALLOWED=NO build
+      - run: mkdir Payload && cp -R out/Build/Products/Release-iphoneos/ChatWeb.app Payload/ && zip -r ChatWeb.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChatWeb-ipa
+          path: ChatWeb.ipa
