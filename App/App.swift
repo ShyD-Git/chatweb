@@ -1,6 +1,8 @@
 import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
+import AVFoundation
+import UserNotifications
 
 
 func note(_ text: String) {
@@ -27,6 +29,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = UIHostingController(rootView: Web().background(Color(.systemBackground)).modifier(Inbox()))
         window.makeKeyAndVisible()
         self.window = window
+        Watcher.shared.setup()
         receive(options.urlContexts)
     }
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { receive(contexts) }
@@ -56,6 +59,7 @@ struct Web: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
+        if #available(iOS 17.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
         let view = WKWebView(frame: .zero, configuration: config)
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
@@ -146,5 +150,79 @@ struct Inbox: ViewModifier {
             if case .success(let value) = result, value as? Bool == true { return }
             message = saved
         }
+    }
+}
+
+final class Watcher {
+    static let shared = Watcher()
+    private var player: AVAudioPlayer?
+    private var timer: Timer?
+    private var base = -1, last = -1, quiet = 0, ticks = 0
+    private var ready = false
+
+    func setup() {
+        guard !ready else { return }
+        ready = true
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { ok, _ in
+            note("notify permission \(ok)")
+        }
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in self.start() }
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in self.stop() }
+    }
+
+    private func start() {
+        stop()
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, options: .mixWithOthers)
+            try session.setActive(true)
+            player = try AVAudioPlayer(data: silence())
+            player?.numberOfLoops = -1
+            player?.play()
+        } catch { note("audio error \(error)") }
+        base = -1; last = -1; quiet = 0; ticks = 0
+        note("background")
+        tick()
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in self.tick() }
+    }
+
+    private func stop() {
+        timer?.invalidate(); timer = nil
+        player?.stop(); player = nil
+    }
+
+    private func tick() {
+        ticks += 1
+        if ticks > 120 { note("timeout"); stop(); return }
+        Web.current?.evaluateJavaScript("(document.querySelector('main') || document.body).innerText.length") { result, error in
+            guard self.timer != nil || self.ticks == 1 else { return }
+            guard let n = result as? Int else { note("js error \(String(describing: error))"); return }
+            if self.base < 0 { self.base = n }
+            if n != self.last { self.last = n; self.quiet = 0; note("len \(n)") } else { self.quiet += 1 }
+            if n - self.base > 40 && self.quiet >= 3 { self.send() }
+        }
+    }
+
+    private func send() {
+        let content = UNMutableNotificationContent()
+        content.title = "Có trả lời mới"
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        note("sent")
+        stop()
+    }
+
+    private func silence() -> Data {
+        let size: UInt32 = 16000
+        var data = Data()
+        func text(_ s: String) { data.append(contentsOf: s.utf8) }
+        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        text("RIFF"); u32(36 + size); text("WAVEfmt "); u32(16)
+        u16(1); u16(1); u32(8000); u32(16000); u16(2); u16(16)
+        text("data"); u32(size); data.append(Data(count: Int(size)))
+        return data
     }
 }
