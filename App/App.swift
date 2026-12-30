@@ -30,6 +30,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         receive(options.urlContexts)
     }
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { receive(contexts) }
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        let inbox = URL.documentsDirectory.appendingPathComponent("Inbox")
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: inbox, includingPropertiesForKeys: nil)) ?? []
+        note("active v4, inbox: \(files.map(\.lastPathComponent))")
+        for file in files where !pending.contains(where: { $0.lastPathComponent == file.lastPathComponent }) {
+            pending.append(file)
+        }
+        NotificationCenter.default.post(name: .incoming, object: nil)
+    }
     private func receive(_ contexts: Set<UIOpenURLContext>) {
         note("receive v3: \(contexts.count)")
         pending += contexts.map(\.url)
@@ -81,7 +91,7 @@ struct Inbox: ViewModifier {
     private func drain() {
         let urls = pending
         pending = []
-        for url in urls { note("open \(url.absoluteString)"); save(url) }
+        for url in urls { note("open \(url.absoluteString)"); save(url); if url.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: url) } }
     }
 
     private func save(_ url: URL) {
