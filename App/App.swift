@@ -205,12 +205,30 @@ final class Watcher {
     }
 
     private func send() {
+        timer?.invalidate(); timer = nil
+        let js = """
+        (() => {
+          const all = document.querySelectorAll('[data-message-author-role="assistant"]');
+          const el = all[all.length - 1];
+          const text = el ? el.innerText : (document.querySelector('main') || document.body).innerText.slice(-200);
+          return text.replace(/\\s+/g, ' ').trim().slice(0, 180);
+        })()
+        """
+        guard let web = Web.current else { post(""); return }
+        web.evaluateJavaScript(js) { result, error in
+            if let error { note("body error \(error)") }
+            self.post(result as? String ?? "")
+        }
+    }
+
+    private func post(_ body: String) {
         let content = UNMutableNotificationContent()
-        content.title = "Có trả lời mới"
+        content.title = "ChatGPT trả lời"
+        content.body = body.isEmpty ? "Có trả lời mới" : body
         content.sound = .default
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
-        note("sent")
+        note("sent, body \(body.count)")
         stop()
     }
 
