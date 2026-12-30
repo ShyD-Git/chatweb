@@ -16,6 +16,8 @@ targets:
         NSMicrophoneUsageDescription: Voice input
         NSCameraUsageDescription: Take photos to upload
         LSSupportsOpeningDocumentsInPlace: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
         UIFileSharingEnabled: true
         CFBundleDocumentTypes:
           - CFBundleTypeName: Any file
