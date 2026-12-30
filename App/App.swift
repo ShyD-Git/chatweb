@@ -3,6 +3,7 @@ import WebKit
 import UniformTypeIdentifiers
 import AVFoundation
 import UserNotifications
+import PhotosUI
 
 
 func note(_ text: String) {
@@ -26,7 +27,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = UIHostingController(rootView: Web().background(Color(.systemBackground)).modifier(Inbox()))
+        window.rootViewController = UIHostingController(rootView: Web().background(Color(.systemBackground)).modifier(Inbox()).modifier(QuickPick()))
         window.makeKeyAndVisible()
         self.window = window
         Watcher.shared.setup()
@@ -242,5 +243,84 @@ final class Watcher {
         u16(1); u16(1); u32(8000); u32(16000); u16(2); u16(16)
         text("data"); u32(size); data.append(Data(count: Int(size)))
         return data
+    }
+}
+
+struct QuickPick: ViewModifier {
+    @State private var show = false
+    @State private var items: [PhotosPickerItem] = []
+    @State private var failed = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottomTrailing) {
+                Button { items = []; show = true } label: {
+                    Image(systemName: "photo.on.rectangle")
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .padding(.trailing, 12)
+                .padding(.bottom, 130)
+            }
+            .sheet(isPresented: $show) {
+                VStack(spacing: 0) {
+                    HStack {
+                        Button("Huỷ") { show = false }
+                        Spacer()
+                        Button("Gắn (\(items.count))") {
+                            let picked = items
+                            show = false
+                            Task { await attach(picked) }
+                        }
+                        .disabled(items.isEmpty)
+                    }
+                    .padding()
+                    PhotosPicker(selection: $items, maxSelectionCount: 6,
+                                 selectionBehavior: .continuousAndOrdered,
+                                 matching: .images) { EmptyView() }
+                        .photosPickerStyle(.inline)
+                        .photosPickerDisabledCapabilities(.selectionActions)
+                }
+                .presentationDetents([.medium, .large])
+            }
+            .alert("Không gắn được ảnh, hãy dùng nút +", isPresented: $failed) {
+                Button("OK", role: .cancel) {}
+            }
+    }
+
+    @MainActor private func attach(_ picked: [PhotosPickerItem]) async {
+        var files: [[String: String]] = []
+        for (index, item) in picked.enumerated() {
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data) else { note("photo load error"); continue }
+            let scale = min(1, 2048 / max(image.size.width, image.size.height))
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let jpeg = UIGraphicsImageRenderer(size: size, format: format)
+                .jpegData(withCompressionQuality: 0.85) { _ in
+                    image.draw(in: CGRect(origin: .zero, size: size))
+                }
+            files.append(["name": "anh-\(index + 1).jpg", "data": jpeg.base64EncodedString()])
+        }
+        guard !files.isEmpty, let web = Web.current else { failed = true; return }
+        let js = """
+        const list = [...document.querySelectorAll('input[type=file]')];
+        const el = list.find(e => !e.accept) || list[0];
+        if (!el) return false;
+        const dt = new DataTransfer();
+        for (const f of files) {
+          const bytes = Uint8Array.from(atob(f.data), c => c.charCodeAt(0));
+          dt.items.add(new File([bytes], f.name, { type: 'image/jpeg' }));
+        }
+        el.files = dt.files;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+        """
+        web.callAsyncJavaScript(js, arguments: ["files": files], in: nil, in: .page) { result in
+            note("photo js \(result)")
+            if case .success(let value) = result, value as? Bool == true { return }
+            failed = true
+        }
     }
 }
