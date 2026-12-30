@@ -250,36 +250,59 @@ struct QuickPick: ViewModifier {
     @State private var show = false
     @State private var items: [PhotosPickerItem] = []
     @State private var failed = false
+    @AppStorage("pickX") private var x = 0.0
+    @AppStorage("pickY") private var y = 0.0
+    @GestureState private var drag = CGSize.zero
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .bottomTrailing) {
-                Button { items = []; show = true } label: {
+            .overlay {
+                GeometryReader { geo in
+                    let left = -(geo.size.width - 68)
+                    let top = -(geo.size.height - 190)
                     Image(systemName: "photo.on.rectangle")
-                        .padding(10)
+                        .foregroundStyle(.blue)
+                        .frame(width: 44, height: 44)
                         .background(.ultraThinMaterial, in: Circle())
+                        .contentShape(Circle())
+                        .offset(x: min(0, max(left, x + drag.width)),
+                                y: min(100, max(top, y + drag.height)))
+                        .onTapGesture { items = []; show = true }
+                        .gesture(
+                            DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                                .updating($drag) { value, state, _ in state = value.translation }
+                                .onEnded { value in
+                                    x = min(0, max(left, x + value.translation.width))
+                                    y = min(100, max(top, y + value.translation.height))
+                                }
+                        )
+                        .padding(.trailing, 12)
+                        .padding(.bottom, 130)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
-                .padding(.trailing, 12)
-                .padding(.bottom, 130)
             }
             .sheet(isPresented: $show) {
-                VStack(spacing: 0) {
-                    HStack {
-                        Button("Huỷ") { show = false }
-                        Spacer()
-                        Button("Gắn (\(items.count))") {
-                            let picked = items
-                            show = false
-                            Task { await attach(picked) }
-                        }
-                        .disabled(items.isEmpty)
-                    }
-                    .padding()
+                NavigationStack {
                     PhotosPicker(selection: $items, maxSelectionCount: 6,
                                  selectionBehavior: .continuousAndOrdered,
                                  matching: .images) { EmptyView() }
                         .photosPickerStyle(.inline)
                         .photosPickerDisabledCapabilities(.selectionActions)
+                        .frame(minHeight: 0, maxHeight: .infinity)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Huỷ") { show = false }
+                            }
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Gắn (\(items.count))") {
+                                    let picked = items
+                                    show = false
+                                    Task { await attach(picked) }
+                                }
+                                .disabled(items.isEmpty)
+                            }
+                        }
                 }
                 .presentationDetents([.medium, .large])
             }
