@@ -9,14 +9,31 @@ func note(_ text: String) {
     try? (old + "\(Date()) \(text)\n").write(to: file, atomically: true, encoding: .utf8)
 }
 
+var pending: [URL] = []
+extension Notification.Name { static let incoming = Notification.Name("incoming") }
 @main
-struct ChatWebApp: App {
-    var body: some Scene {
-        WindowGroup {
-            Web()
-                .background(Color(.systemBackground))
-                .modifier(Inbox())
-        }
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+        config.delegateClass = SceneDelegate.self
+        return config
+    }
+}
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: Web().background(Color(.systemBackground)).modifier(Inbox()))
+        window.makeKeyAndVisible()
+        self.window = window
+        receive(options.urlContexts)
+    }
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { receive(contexts) }
+    private func receive(_ contexts: Set<UIOpenURLContext>) {
+        note("receive v3: \(contexts.count)")
+        pending += contexts.map(\.url)
+        NotificationCenter.default.post(name: .incoming, object: nil)
     }
 }
 
@@ -53,11 +70,18 @@ struct Inbox: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onOpenURL { url in note("open \(url.absoluteString)"); save(url) }
+            .onAppear { drain() }
+            .onReceive(NotificationCenter.default.publisher(for: .incoming)) { _ in drain() }
             .alert(message ?? "", isPresented: Binding(
                 get: { message != nil },
                 set: { if !$0 { message = nil } }
             )) { Button("OK", role: .cancel) {} }
+    }
+
+    private func drain() {
+        let urls = pending
+        pending = []
+        for url in urls { note("open \(url.absoluteString)"); save(url) }
     }
 
     private func save(_ url: URL) {
