@@ -23,6 +23,7 @@ targets:
           - CFBundleTypeName: Any file
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.data]
+        UIBackgroundModes: [audio]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"
