@@ -185,7 +185,7 @@ final class Watcher {
         base = -1; last = -1; quiet = 0; ticks = 0
         note("background")
         tick()
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in self.tick() }
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in self.tick() }
     }
 
     private func stop() {
@@ -195,13 +195,13 @@ final class Watcher {
 
     private func tick() {
         ticks += 1
-        if ticks > 120 { note("timeout"); stop(); return }
+        if ticks > 600 { note("timeout"); stop(); return }
         Web.current?.evaluateJavaScript("(document.querySelector('main') || document.body).innerText.length") { result, error in
             guard self.timer != nil || self.ticks == 1 else { return }
             guard let n = result as? Int else { note("js error \(String(describing: error))"); return }
             if self.base < 0 { self.base = n }
             if n != self.last { self.last = n; self.quiet = 0; note("len \(n)") } else { self.quiet += 1 }
-            if n - self.base > 40 && self.quiet >= 3 { self.send() }
+            if n - self.base > 10 && self.quiet >= 5 { self.send() }
         }
     }
 
