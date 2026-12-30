@@ -2,6 +2,13 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 
+
+func note(_ text: String) {
+    let file = URL.documentsDirectory.appendingPathComponent("log.txt")
+    let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+    try? (old + "\(Date()) \(text)\n").write(to: file, atomically: true, encoding: .utf8)
+}
+
 @main
 struct ChatWebApp: App {
     var body: some Scene {
@@ -18,6 +25,7 @@ struct Web: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
+        note("start v2")
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
@@ -45,7 +53,7 @@ struct Inbox: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onOpenURL { url in save(url) }
+            .onOpenURL { url in note("open \(url.absoluteString)"); save(url) }
             .alert(message ?? "", isPresented: Binding(
                 get: { message != nil },
                 set: { if !$0 { message = nil } }
@@ -67,11 +75,13 @@ struct Inbox: ViewModifier {
             try fm.copyItem(at: url, to: target)
             attach(target)
         } catch {
+            note("copy error \(error)")
             message = "Không lưu được: \(error.localizedDescription)"
         }
     }
 
     private func attach(_ file: URL) {
+        note("saved \(file.lastPathComponent)")
         let saved = "Đã lưu \(file.lastPathComponent), hãy đính kèm thủ công."
         guard let web = Web.current,
               let data = try? Data(contentsOf: file),
@@ -98,6 +108,7 @@ struct Inbox: ViewModifier {
                                                 "name": file.lastPathComponent,
                                                 "type": type],
                                 in: nil, in: .page) { result in
+            note("js \(result)")
             if case .success(let value) = result, value as? Bool == true { return }
             message = saved
         }
