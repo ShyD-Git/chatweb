@@ -198,13 +198,15 @@ final class Watcher {
         ticks += 1
         if ticks > 600 { note("timeout"); stop(); return }
         if ticks % 10 == 0 { note("alive \(ticks)") }
-        if ticks == 30 { dumpPage() }
         let js = """
         (() => {
-          const all = document.querySelectorAll('[data-message-author-role="assistant"]');
+          const all = document.querySelectorAll('[data-dil-response]');
           const el = all[all.length - 1];
+          const turn = el && el.closest('[data-turn-key]');
+          const state = el && (el.closest('[data-talvt-turn-state]')
+            || (turn && turn.querySelector('[data-talvt-turn-state]')));
           return [el ? el.innerText.replace(/\\s+/g, ' ').trim() : '',
-                  !!document.querySelector('[data-testid="stop-button"]')];
+                  !!state && state.getAttribute('data-talvt-turn-state') !== 'complete'];
         })()
         """
         Web.current?.evaluateJavaScript(js) { result, error in
@@ -220,34 +222,11 @@ final class Watcher {
             if text != self.last { note("changed \(text.count), busy \(busy)") }
             if text != self.last || busy { self.last = text; self.quiet = 0; return }
             self.quiet += 1
-            if text != self.base && !text.isEmpty && self.quiet >= 3 {
+            if text != self.base && !text.isEmpty && self.quiet >= 8 {
                 self.timer?.invalidate(); self.timer = nil
                 self.post(String(text.prefix(180)))
             }
         }
-    }
-
-    private func dumpPage() {
-        let js = """
-        (() => {
-          const out = [], walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          let node;
-          while ((node = walker.nextNode())) {
-            const text = node.textContent.trim();
-            if (!text || node.parentElement.closest('script, style')) continue;
-            const path = [];
-            for (let e = node.parentElement; e && path.length < 6; e = e.parentElement) {
-              const data = [...e.attributes].filter(a => a.name.startsWith('data-') || a.name === 'role' || a.name === 'aria-label')
-                .map(a => `[${a.name}=${a.value.slice(0, 30)}]`).join('');
-              path.push(e.tagName.toLowerCase() + data);
-            }
-            out.push(text.slice(0, 30) + ' || ' + path.join(' < '));
-          }
-          const buttons = [...document.querySelectorAll('button[data-testid]')].map(b => b.dataset.testid);
-          return out.slice(-15).join('\\n') + '\\nbuttons: ' + buttons.slice(-10).join(', ');
-        })()
-        """
-        Web.current?.evaluateJavaScript(js) { result, _ in note("dom:\n\(result as? String ?? "none")") }
     }
 
     private func post(_ body: String) {
