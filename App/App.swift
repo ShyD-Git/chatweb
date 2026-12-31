@@ -158,7 +158,8 @@ final class Watcher {
     static let shared = Watcher()
     private var player: AVAudioPlayer?
     private var timer: Timer?
-    private var base = -1, last = -1, quiet = 0, ticks = 0
+    private var base: String?
+    private var last = "", quiet = 0, ticks = 0
     private var ready = false
 
     func setup() {
@@ -182,7 +183,7 @@ final class Watcher {
             player?.numberOfLoops = -1
             player?.play()
         } catch { note("audio error \(error)") }
-        base = -1; last = -1; quiet = 0; ticks = 0
+        base = nil; last = ""; quiet = 0; ticks = 0
         note("background")
         tick()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in self.tick() }
@@ -196,29 +197,32 @@ final class Watcher {
     private func tick() {
         ticks += 1
         if ticks > 600 { note("timeout"); stop(); return }
-        Web.current?.evaluateJavaScript("(document.querySelector('main') || document.body).innerText.length") { result, error in
-            guard self.timer != nil || self.ticks == 1 else { return }
-            guard let n = result as? Int else { note("js error \(String(describing: error))"); return }
-            if self.base < 0 { self.base = n }
-            if n != self.last { self.last = n; self.quiet = 0; note("len \(n)") } else { self.quiet += 1 }
-            if n - self.base > 10 && self.quiet >= 5 { self.send() }
-        }
-    }
-
-    private func send() {
-        timer?.invalidate(); timer = nil
+        if ticks % 10 == 0 { note("alive \(ticks)") }
         let js = """
         (() => {
           const all = document.querySelectorAll('[data-message-author-role="assistant"]');
           const el = all[all.length - 1];
-          const text = el ? el.innerText : (document.querySelector('main') || document.body).innerText.slice(-200);
-          return text.replace(/\\s+/g, ' ').trim().slice(0, 180);
+          return [el ? el.innerText.replace(/\\s+/g, ' ').trim() : '',
+                  !!document.querySelector('[data-testid="stop-button"]')];
         })()
         """
-        guard let web = Web.current else { post(""); return }
-        web.evaluateJavaScript(js) { result, error in
-            if let error { note("body error \(error)") }
-            self.post(result as? String ?? "")
+        Web.current?.evaluateJavaScript(js) { result, error in
+            guard self.timer != nil else { return }
+            guard let list = result as? [Any], list.count == 2,
+                  let text = list[0] as? String, let busy = list[1] as? Bool else {
+                note("js error \(String(describing: error))"); return
+            }
+            if self.base == nil {
+                self.base = text; self.last = text
+                note("base \(text.count), busy \(busy)")
+            }
+            if text != self.last { note("changed \(text.count), busy \(busy)") }
+            if text != self.last || busy { self.last = text; self.quiet = 0; return }
+            self.quiet += 1
+            if text != self.base && !text.isEmpty && self.quiet >= 3 {
+                self.timer?.invalidate(); self.timer = nil
+                self.post(String(text.prefix(180)))
+            }
         }
     }
 
