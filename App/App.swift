@@ -198,6 +198,7 @@ final class Watcher {
         ticks += 1
         if ticks > 600 { note("timeout"); stop(); return }
         if ticks % 10 == 0 { note("alive \(ticks)") }
+        if ticks == 30 { dumpPage() }
         let js = """
         (() => {
           const all = document.querySelectorAll('[data-message-author-role="assistant"]');
@@ -224,6 +225,29 @@ final class Watcher {
                 self.post(String(text.prefix(180)))
             }
         }
+    }
+
+    private func dumpPage() {
+        let js = """
+        (() => {
+          const out = [], walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          let node;
+          while ((node = walker.nextNode())) {
+            const text = node.textContent.trim();
+            if (!text || node.parentElement.closest('script, style')) continue;
+            const path = [];
+            for (let e = node.parentElement; e && path.length < 6; e = e.parentElement) {
+              const data = [...e.attributes].filter(a => a.name.startsWith('data-') || a.name === 'role' || a.name === 'aria-label')
+                .map(a => `[${a.name}=${a.value.slice(0, 30)}]`).join('');
+              path.push(e.tagName.toLowerCase() + data);
+            }
+            out.push(text.slice(0, 30) + ' || ' + path.join(' < '));
+          }
+          const buttons = [...document.querySelectorAll('button[data-testid]')].map(b => b.dataset.testid);
+          return out.slice(-15).join('\\n') + '\\nbuttons: ' + buttons.slice(-10).join(', ');
+        })()
+        """
+        Web.current?.evaluateJavaScript(js) { result, _ in note("dom:\n\(result as? String ?? "none")") }
     }
 
     private func post(_ body: String) {
@@ -272,6 +296,11 @@ struct QuickPick: ViewModifier {
                         .offset(x: min(0, max(left, x + drag.width)),
                                 y: min(100, max(top, y + drag.height)))
                         .onTapGesture { items = []; show = true }
+                        .onLongPressGesture(minimumDuration: 1) {
+                            let file = URL.documentsDirectory.appendingPathComponent("log.txt")
+                            let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+                            Web.current?.window?.rootViewController?.present(share, animated: true)
+                        }
                         .gesture(
                             DragGesture(minimumDistance: 8, coordinateSpace: .global)
                                 .updating($drag) { value, state, _ in state = value.translation }
